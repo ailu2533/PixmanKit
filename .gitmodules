@@ -1,0 +1,3 @@
+[submodule "pixman/pixman"]
+	path = pixman/pixman
+	url = https://gitlab.freedesktop.org/pixman/pixman.git

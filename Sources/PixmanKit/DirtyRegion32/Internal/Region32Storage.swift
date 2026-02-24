@@ -1,11 +1,32 @@
+import CPixmanDirtyBridge
+
+private final class Region32Handle {
+    let raw: OpaquePointer
+
+    init?() {
+        guard let handle = pk_dirty_region32_create() else {
+            return nil
+        }
+        raw = handle
+    }
+
+    deinit {
+        pk_dirty_region32_destroy(raw)
+    }
+}
+
 struct Region32Storage {
-    private var region: CRegion32
+    private var region: Region32Handle
     private var cachedRects: ContiguousArray<DirtyRect32>
     private var cachedExtents: DirtyRect32?
     private var cacheDirty: Bool
 
     init(reserveCapacity: Int) {
-        region = .empty()
+        guard let handle = Region32Handle() else {
+            fatalError("Failed to allocate pixman region handle")
+        }
+
+        region = handle
         cachedRects = []
         cachedExtents = nil
         cacheDirty = false
@@ -13,7 +34,7 @@ struct Region32Storage {
     }
 
     mutating func reset(keepingCapacity: Bool) {
-        region = .empty()
+        pk_dirty_region32_reset(region.raw)
 
         if keepingCapacity {
             cachedRects.removeAll(keepingCapacity: true)
@@ -25,7 +46,7 @@ struct Region32Storage {
     }
 
     mutating func addRect(x: Int32, y: Int32, width: UInt32, height: UInt32) {
-        _ = Region32CParityCore.unionRectInPlace(&region, x: x, y: y, width: width, height: height)
+        _ = pk_dirty_region32_add_rect(region.raw, x, y, width, height)
         cacheDirty = true
     }
 
@@ -34,8 +55,8 @@ struct Region32Storage {
             return
         }
 
-        let box = CBox32(x1: rect.x1, y1: rect.y1, x2: rect.x2, y2: rect.y2)
-        _ = Region32CParityCore.unionBoxInPlace(&region, box: box)
+        let box = pk_box32_t(x1: rect.x1, y1: rect.y1, x2: rect.x2, y2: rect.y2)
+        _ = pk_dirty_region32_add_box(region.raw, box)
         cacheDirty = true
     }
 
@@ -61,39 +82,66 @@ struct Region32Storage {
             return
         }
 
-        cachedExtents = region.dirtyExtents()
         cachedRects.removeAll(keepingCapacity: true)
 
-        region.withRectsView { rects in
-            if rects.count > cachedRects.capacity {
-                cachedRects.reserveCapacity(rects.count)
+        let count = Int(pk_dirty_region32_rect_count(region.raw))
+
+        if count > 0 {
+            if count > cachedRects.capacity {
+                cachedRects.reserveCapacity(count)
             }
-            for index in 0 ..< rects.count {
-                let box = rects[index]
-                cachedRects.append(
-                    DirtyRect32(
-                        x1: box.x1,
-                        y1: box.y1,
-                        x2: box.x2,
-                        y2: box.y2
+
+            if let rawRects = pk_dirty_region32_rectangles(region.raw) {
+                let rects = UnsafeBufferPointer(start: UnsafePointer<pk_box32_t>(rawRects), count: count)
+                for box in rects {
+                    cachedRects.append(
+                        DirtyRect32(
+                            x1: box.x1,
+                            y1: box.y1,
+                            x2: box.x2,
+                            y2: box.y2
+                        )
                     )
-                )
+                }
             }
+        }
+
+        var extentsBox = pk_box32_t(x1: 0, y1: 0, x2: 0, y2: 0)
+        if pk_dirty_region32_extents(region.raw, &extentsBox) {
+            cachedExtents = DirtyRect32(
+                x1: extentsBox.x1,
+                y1: extentsBox.y1,
+                x2: extentsBox.x2,
+                y2: extentsBox.y2
+            )
+        } else {
+            cachedExtents = nil
         }
 
         cacheDirty = false
     }
 
     var debugStateTag: CRegion32StateTag {
-        region.stateTag
+        switch pk_dirty_region32_state_tag(region.raw) {
+        case PK_REGION_STATE_SINGLE_INLINE:
+            .singleInline
+        case PK_REGION_STATE_EMPTY_DATA:
+            .emptyData
+        case PK_REGION_STATE_HEAP_DATA:
+            .heapData
+        case PK_REGION_STATE_BROKEN_DATA:
+            .brokenData
+        default:
+            .emptyData
+        }
     }
 
     var debugRectCount: Int {
-        region.numRects()
+        Int(pk_dirty_region32_rect_count(region.raw))
     }
 
     mutating func debugForceBroken() {
-        _ = Region32CParityCore.breakRegion(&region)
+        pk_dirty_region32_force_broken(region.raw)
         cacheDirty = true
     }
 }

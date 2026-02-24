@@ -1,0 +1,59 @@
+name: Dirty Union Bench
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  schedule:
+    - cron: "0 8 * * *"
+  workflow_dispatch:
+
+env:
+  # Runtime path is Swift API + C backend (pixman region32).
+  # Phase A (recovery): report-only benchmarks.
+  # Phase B (enforce): quick/full benchmarks fail on threshold regression.
+  # Promotion rule: switch to "enforce" after 3 consecutive nightly full runs meet thresholds.
+  DIRTY_UNION_PERF_PHASE: recover
+
+jobs:
+  quick-bench:
+    if: github.event_name == 'pull_request'
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: brew install meson ninja
+      - name: Run release tests
+        run: swift test -c release
+      - name: Run quick dirty-union benchmark
+        run: |
+          if [[ "${DIRTY_UNION_PERF_PHASE}" == "enforce" ]]; then
+            scripts/compare_dirty_union_perf.sh --mode quick
+          else
+            scripts/compare_dirty_union_perf.sh --mode quick --no-fail
+          fi
+
+  full-bench:
+    if: github.event_name != 'pull_request'
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: brew install meson ninja
+      - name: Run release tests
+        run: swift test -c release
+      - name: Run nightly random step parity diff
+        if: github.event_name == 'schedule'
+        run: |
+          NIGHTLY_FIXTURE=/tmp/dirty_union_step_oracle_nightly.json
+          NIGHTLY_SEED="$(date +%s)"
+          scripts/gen_dirty_union_step_fixture.sh --cases 120 --steps 96 --seed "${NIGHTLY_SEED}" --output "${NIGHTLY_FIXTURE}"
+          DIRTY_UNION_STEP_FIXTURE_PATH="${NIGHTLY_FIXTURE}" swift test -c release --filter stepByStepParityMatchesCOracle
+      - name: Run full dirty-union benchmark
+        run: |
+          if [[ "${DIRTY_UNION_PERF_PHASE}" == "enforce" ]]; then
+            scripts/compare_dirty_union_perf.sh --mode full
+          else
+            scripts/compare_dirty_union_perf.sh --mode full --no-fail
+          fi

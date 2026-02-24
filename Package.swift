@@ -6,21 +6,49 @@ import PackageDescription
 let package = Package(
     name: "PixmanKit",
     products: [
-        // Products define the executables and libraries a package produces, making them visible to other packages.
         .library(
             name: "PixmanKit",
             targets: ["PixmanKit"]
         ),
+        .executable(
+            name: "PixmanKitDirtyUnionBench",
+            targets: ["PixmanKitDirtyUnionBench"]
+        ),
     ],
     targets: [
-        // Targets are the basic building blocks of a package, defining a module or a test suite.
-        // Targets can depend on other targets in this package and products from dependencies.
         .target(
-            name: "PixmanKit"
+            name: "PixmanKit",
+            dependencies: ["CPixmanDirtyBridge"]
+        ),
+        .target(
+            name: "CPixmanRegion32Vendor",
+            cSettings: [
+                .headerSearchPath("include"),
+                .headerSearchPath("../../pixman/pixman/pixman"),
+                .define("PACKAGE", to: "\"pixman\""),
+                .define("PIXMAN_NO_TLS", to: "1"),
+            ]
+        ),
+        .target(
+            name: "CPixmanDirtyBridge",
+            dependencies: ["CPixmanRegion32Vendor"],
+            cSettings: [
+                .headerSearchPath("include"),
+                .headerSearchPath("../../pixman/pixman/pixman"),
+                .headerSearchPath("../CPixmanRegion32Vendor/include"),
+            ]
+        ),
+        .executableTarget(
+            name: "PixmanKitDirtyUnionBench",
+            dependencies: ["PixmanKit"]
         ),
         .testTarget(
             name: "PixmanKitTests",
-            dependencies: ["PixmanKit"]
+            dependencies: ["PixmanKit"],
+            resources: [
+                .copy("Fixtures/dirty_union_oracle_v1.json"),
+                .copy("Fixtures/dirty_union_step_oracle_v1.json"),
+            ]
         ),
     ]
 )

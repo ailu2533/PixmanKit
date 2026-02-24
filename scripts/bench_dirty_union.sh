@@ -53,6 +53,7 @@ PIXMAN_BUILD_DIR="$PIXMAN_SRC_DIR/builddir-dirty-o3"
 
 if [[ ! -d "$PIXMAN_SRC_DIR" ]]; then
   echo "pixman source directory not found: $PIXMAN_SRC_DIR" >&2
+  echo "hint: git submodule update --init --recursive" >&2
   exit 1
 fi
 
